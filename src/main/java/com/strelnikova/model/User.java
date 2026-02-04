@@ -9,7 +9,8 @@ import java.util.UUID;
 
 @Entity
 @Table(name="users")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @EqualsAndHashCode(of = "id")
 @ToString
@@ -22,6 +23,7 @@ public class User {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
+    @Setter(AccessLevel.NONE)
     private UUID id;
 
     @Column(name = "name", nullable = false)
@@ -33,8 +35,9 @@ public class User {
     @Column(name = "age")
     private Integer age;
 
-    @Column(name = "created_at", updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     @CreationTimestamp
+    @Setter(AccessLevel.NONE)
     private OffsetDateTime createdAt;
 
 }
