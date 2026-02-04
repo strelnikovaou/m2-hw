@@ -3,8 +3,10 @@ package com.strelnikova.service;
 import com.strelnikova.dao.UserDao;
 import com.strelnikova.dao.UserDaoImpl;
 import com.strelnikova.model.User;
+import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.List;
 import java.util.Scanner;
 import java.util.UUID;
 
@@ -40,11 +42,11 @@ public class ConsoleService {
                     default -> System.out.println("Invalid option. Please try again.");
                 }
             } catch (IllegalArgumentException e) {
-                System.out.println("Validation error: " + e.getMessage());
-                log.warn("Validation error: {}", e.getMessage());
+                System.out.printf("⚠ Validation error: %s%n", e.getMessage());
+                log.warn("Validation failed: {}", e.getMessage());
             } catch (RuntimeException e) {
-                System.out.println("Error: " + e.getMessage());
-                log.error("Operation error: {}", e.getMessage());
+                System.out.printf("✗ Error: %s%n", e.getMessage());
+                log.error("Operation failed: {}", e.getMessage());
             }
 
         }
@@ -65,6 +67,7 @@ public class ConsoleService {
         System.out.println("└─────────────────────────────┘");
     }
 
+
     private void createUser() {
         System.out.println("\n--- Create New User ---");
         String name = getStringInput("Enter name: ");
@@ -79,55 +82,79 @@ public class ConsoleService {
         System.out.println("\n--- Find User ---");
         UUID id = getUUIDInput("Enter user ID: ");
 
-        userService.getUserById(id).ifPresentOrElse(
-                user -> {
-                    System.out.println("\nUser found:");
-                    printUser(user);
-                },
-                () -> System.out.printf("✗ User not found with ID: %s%n", id)
-        );
+        try {
+            User user = userService.getUserById(id);
+            System.out.println("\nUser found:");
+            printUser(user);
+        } catch (RuntimeException e) {
+            System.out.printf("✗ %s%n", e.getMessage());
+        }
+
     }
 
     private void listAllUsers() {
         System.out.println("\n--- User List ---");
-        var users = userService.getAllUsers();
+        List<User> users = userService.getAllUsers();
 
         if (users.isEmpty()) {
             System.out.println("No users found in database.");
-        } else {
-            System.out.printf("%-36s %-20s %-25s %-5s %-20s%n",
-                    "ID", "Name", "Email", "Age", "Created At");
-            System.out.println("--------------------------------------------------------------------------------");
-            users.forEach(user -> printUser(user));
-            System.out.printf("Total users: %d%n", users.size());
+            return;
         }
+
+        printUserTable(users);
     }
 
     private void updateUser() {
         System.out.println("\n--- Update User ---");
         UUID id = getUUIDInput("Enter user ID to update: ");
 
-        userService.getUserById(id).orElseThrow(() ->
-                new RuntimeException(String.format("User not found with ID: %s", id)));
+        User currentUser;
+        try {
+            currentUser = userService.getUserById(id);
+        } catch (RuntimeException e) {
+            System.out.printf("✗ %s%n", e.getMessage());
+            return;
+        }
 
-        String name = getStringInput("Enter new name: ");
-        String email = getStringInput("Enter new email: ");
-        Integer age = getIntegerInput("Enter new age: ");
+        String name = getStringInput(String.format("Enter new name [%s]: ", currentUser.getName()));
+        String email = getStringInput(String.format("Enter new email [%s]: ", currentUser.getEmail()));
+        Integer age = getIntegerInput(String.format("Enter new age [%d]: ", currentUser.getAge()));
 
-        User updatedUser = userService.updateUser(id, name, email, age);
-        System.out.println("✓ User updated successfully");
-        printUser(updatedUser);
+        name = name.isEmpty() ? currentUser.getName() : name;
+        email = email.isEmpty() ? currentUser.getEmail() : email;
+        age = (age == null) ? currentUser.getAge() : age;
+
+        try {
+            User updatedUser = userService.updateUser(id, name, email, age);
+            System.out.println("✓ User updated successfully");
+            printUser(updatedUser);
+        } catch (RuntimeException e) {
+            System.out.printf("✗ %s%n", e.getMessage());
+        }
     }
 
     private void deleteUser() {
         System.out.println("\n--- Delete User ---");
         UUID id = getUUIDInput("Enter user ID to delete: ");
-        System.out.print("Are you sure? (yes/no): ");
-        String confirm = scanner.nextLine().trim().toLowerCase();
+
+        User user;
+        try {
+            user = userService.getUserById(id);
+        } catch (RuntimeException e) {
+            System.out.printf("✗ %s%n", e.getMessage());
+            return;
+        }
+
+        System.out.printf("User to delete: %s (%s)%n", user.getName(), user.getEmail());
+        String confirm = getStringInput("Are you sure? (yes/no): ").toLowerCase();
 
         if (confirm.equals("yes") || confirm.equals("y")) {
-            userService.deleteUser(id);
-            System.out.println("✓ User deleted successfully");
+            try {
+                userService.deleteUser(id);
+                System.out.println("✓ User deleted successfully");
+            } catch (RuntimeException e) {
+                System.out.printf("✗ %s%n", e.getMessage());
+            }
         } else {
             System.out.println("Operation cancelled");
         }
@@ -141,6 +168,14 @@ public class ConsoleService {
                 user.getAge(),
                 user.getCreatedAt()
         );
+    }
+
+    private void printUserTable(List<User> users) {
+        System.out.printf("%-36s %-20s %-25s %-5s %-20s%n",
+                "ID", "Name", "Email", "Age", "Created At");
+        System.out.println("-".repeat(100));
+        users.forEach(this::printUser);
+        System.out.printf("%nTotal users: %d%n", users.size());
     }
 
     private static String truncate(String str, int length) {
